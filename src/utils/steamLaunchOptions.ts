@@ -13,7 +13,7 @@ export const LEGACY_WRAPPER_TOKENS = new Set([
 
 const LEGACY_ABSOLUTE_WRAPPER = /^\/(?:home|Users)\/[^/]+\/(?:lsfg|\.local\/bin\/(?:lsfg|lsfg-vk-experimental|mako-run|mako-launch))$/;
 const MANAGED_ENV_KEYS = new Set([
-  "ENABLE_GAMESCOPE_WSI", "DISABLE_GAMESCOPE_WSI", "DXVK_HDR", "SteamDeck",
+  "ENABLE_GAMESCOPE_WSI", "DISABLE_GAMESCOPE_WSI", "SteamDeck",
   "DISABLE_VKBASALT", "ENABLE_VKBASALT", "MESA_LOADER_DRIVER_OVERRIDE",
   "__GLX_VENDOR_LIBRARY_NAME", "GALLIUM_DRIVER", "DXVK_FRAME_RATE",
 ]);
@@ -27,7 +27,7 @@ export interface SteamLaunchOptionsSnapshot {
   details: SteamAppDetails;
 }
 export interface WrapperIntegrationResult {
-  snapshot: SteamLaunchOptionsSnapshot;
+  snapshot: SteamLaunchOptionsSnapshot | null;
   commandTokenAdded: boolean;
   changed: boolean;
 }
@@ -232,7 +232,7 @@ export function removeWrapperLaunchOption(
   normalizeCommandTokens(tokens);
   if (removeMatchingWrappers(tokens, (value) => isWrapperToken(value, wrapperPath)) && commandTokenAdded) {
     const command = commandIndex(tokens);
-    if (command >= 0) tokens.splice(command, 1);
+    if (command >= 0 && tokens.slice(0, command).every(isAssignment)) tokens.splice(command, 1);
   }
   return serialize(tokens);
 }
@@ -251,6 +251,8 @@ export function cleanupPluginAssignments(options: string): string {
     if (i >= prefixEnd || !isAssignment(token)) return [token];
     const split = token.value.indexOf("=");
     const key = token.value.slice(0, split);
+    // The legacy HDR workaround only wrote DXVK_HDR=0.
+    if (token.value === "DXVK_HDR=0") return [];
     if (key === "DXVK_CONFIG") {
       const value = token.value.slice(split + 1).split(";").map((part) => part.trim())
         .filter((part) => part && !DXVK_FRAME_RATE_SEGMENT.test(part)).join("; ");
@@ -363,8 +365,10 @@ export function installWrapperIntegration(
   nonSteam: boolean,
   wrapperPath: string,
   commandTokenAdded = false,
+  launchOptionsManaged = false,
 ): Promise<WrapperIntegrationResult> {
   return queued(appId, nonSteam, async () => {
+    if (launchOptionsManaged) return { snapshot: null, commandTokenAdded, changed: false };
     const current = await readSteamLaunchOptions(appId, nonSteam);
     const cleaned = cleanupPluginAssignments(cleanupLegacyLaunchOptions(current.options));
     const alreadyInstalled = hasWrapperLaunchIntegration(current.options, wrapperPath);

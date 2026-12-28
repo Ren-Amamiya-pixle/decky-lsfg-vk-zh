@@ -3,6 +3,11 @@
   "author": "Kurt Himebauch (xXJSONDeruloXx)",
   "flags": [],
   "api_version": 1,
+  "armada": {
+    "launch": {
+      "wrapper": "~/.lsfg"
+    }
+  },
   "publish": {
     "tags": ["installer", "vulkan", "lsfg", "framegen", "lossless", "scaling"],
     "description": "小黄鸭中文发行版：在 Steam Deck 上使用 lsfg-vk 插帧。",

@@ -22,6 +22,8 @@ class FlatpakServiceTests(unittest.TestCase):
         self.home = Path(self.tempdir.name) / "home" / "deck"
         self.home.mkdir(parents=True)
         self.service = FlatpakService()
+        self.service.arch = "x86_64"
+        self.extension_arch = "x86_64"
         self.service.user_home = self.home
         self.service.config_dir = self.home / ".config/lsfg-vk"
         self.service.config_file_path = self.service.config_dir / "conf.toml"
@@ -30,6 +32,7 @@ class FlatpakServiceTests(unittest.TestCase):
         self.service._run_flatpak_command = Mock(side_effect=self._run_flatpak_command)
         self.runtime_ref = "org.freedesktop.Platform/x86_64/24.08"
         self.runtime_metadata = ""
+        self.user_remotes = set()
         self.user_branches = set()
         self.system_branches = set()
         self.user_extension_origin = "flathub"
@@ -44,9 +47,8 @@ class FlatpakServiceTests(unittest.TestCase):
     def _result(stdout="", returncode=0, stderr=""):
         return types.SimpleNamespace(stdout=stdout, returncode=returncode, stderr=stderr)
 
-    @staticmethod
-    def _extension_line(branch):
-        return f"org.freedesktop.Platform.VulkanLayer.lsfgvk\tx86_64\t{branch}\n"
+    def _extension_line(self, branch):
+        return f"org.freedesktop.Platform.VulkanLayer.lsfgvk\t{self.extension_arch}\t{branch}\n"
 
     @staticmethod
     def _parse_override(content):
@@ -125,6 +127,11 @@ class FlatpakServiceTests(unittest.TestCase):
         if args[0] == "list":
             branches = self.user_branches if "--user" in args else self.system_branches
             return self._result("".join(self._extension_line(branch) for branch in sorted(branches)))
+        if args == ["remotes", "--user", "--columns=name"]:
+            return self._result("\n".join(self.user_remotes))
+        if args[0] == "remote-add":
+            self.user_remotes.add(args[2])
+            return self._result()
         if args[0] == "install":
             self.user_branches.add(self.runtime_ref.rsplit("/", 1)[-1])
             return self._result()
@@ -146,6 +153,10 @@ class FlatpakServiceTests(unittest.TestCase):
         self.assertEqual(runtime, self.runtime_ref)
         self.assertEqual(branch, "24.08")
 
+        self.runtime_ref = "org.freedesktop.Platform/x86_64/26.08"
+        _, branch = self.service._resolve_runtime("com.example.Game")
+        self.assertEqual(branch, "26.08")
+
         self.runtime_ref = "org.kde.Platform/x86_64/6.10"
         self.runtime_metadata = "[Extension org.freedesktop.Platform.GL]\nversions=25.08;25.08-extra;1.4\n"
         runtime, branch = self.service._resolve_runtime("com.example.Game")
@@ -157,6 +168,12 @@ class FlatpakServiceTests(unittest.TestCase):
         user_id = self.home.stat().st_uid
         self.assertEqual(env["XDG_RUNTIME_DIR"], f"/run/user/{user_id}")
         self.assertEqual(env["DBUS_SESSION_BUS_ADDRESS"], f"unix:path=/run/user/{user_id}/bus")
+
+    def test_prepare_accepts_underscores_in_app_ids(self):
+        app_id = "com.moonlight_stream.Moonlight"
+        self.apps[app_id] = "Moonlight"
+        self.assertTrue(self.service.prepare_app(app_id)["success"])
+        self.assertIn(app_id, self.service._read_state()["prepared_apps"])
 
     def test_prepare_app_installs_runtime_and_persists_narrow_override(self):
         response = self.service.prepare_app("com.example.Game")
@@ -179,7 +196,7 @@ class FlatpakServiceTests(unittest.TestCase):
                 "--noninteractive",
                 "--or-update",
                 "flathub",
-                "org.freedesktop.Platform.VulkanLayer.lsfgvk//24.08",
+                "org.freedesktop.Platform.VulkanLayer.lsfgvk/x86_64/24.08",
             ]],
         )
         status = self.service._app_override_status("com.example.Game")
@@ -193,6 +210,46 @@ class FlatpakServiceTests(unittest.TestCase):
         state = json.loads(self.service.ownership_path.read_text(encoding="utf-8"))
         self.assertEqual(state["plugin_owned_branches"], ["24.08"])
         self.assertEqual(state["prepared_apps"]["com.example.Game"], {})
+
+    def test_adds_the_flathub_user_remote_before_installing(self):
+        self.service.install_extension("24.08")
+
+        commands = [call.args[0] for call in self.service._run_flatpak_command.call_args_list]
+        remote_add = [
+            "remote-add",
+            "--user",
+            "flathub",
+            "https://dl.flathub.org/repo/flathub.flatpakrepo",
+        ]
+        self.assertIn(remote_add, commands)
+        install = next(command for command in commands if command[0] == "install")
+        self.assertLess(commands.index(remote_add), commands.index(install))
+
+    def test_leaves_existing_user_flathub_untouched(self):
+        self.user_remotes = {"other", "flathub"}
+        self.assertTrue(self.service.install_extension("24.08")["success"])
+        commands = [call.args[0][0] for call in self.service._run_flatpak_command.call_args_list]
+        self.assertNotIn("remote-add", commands)
+
+    def test_remote_failure_preserves_existing_extension(self):
+        self.user_branches = {"24.08"}
+        self.user_extension_origin = "other"
+        for failure in ("remotes", "remote-add"):
+            with self.subTest(failure=failure):
+                def run(args, **kwargs):
+                    if args[0] == failure:
+                        return self._result(returncode=1, stderr="remote unavailable")
+                    return self._run_flatpak_command(args, **kwargs)
+
+                self.service._run_flatpak_command = Mock(side_effect=run)
+                response = self.service.install_extension("24.08")
+                self.assertFalse(response["success"])
+                self.assertEqual(response["error"], "remote unavailable")
+                commands = [call.args[0][0] for call in self.service._run_flatpak_command.call_args_list]
+                self.assertNotIn("uninstall", commands)
+                self.assertNotIn("install", commands)
+                if failure == "remotes":
+                    self.assertNotIn("remote-add", commands)
 
     def test_prepare_is_idempotent(self):
         first = self.service.prepare_app("com.example.Game")
@@ -223,6 +280,26 @@ class FlatpakServiceTests(unittest.TestCase):
             commands,
         )
         self.assertEqual(self.user_branches, {"24.08"})
+
+    def test_aarch64_host_uses_the_aarch64_extension(self):
+        self.service.arch = "aarch64"
+        self.extension_arch = "aarch64"
+        self.user_branches = {"24.08"}
+        self.user_extension_origin = "lsfgvk-origin"
+
+        response = self.service.install_extension("24.08")
+
+        self.assertTrue(response["success"])
+        commands = [call.args[0] for call in self.service._run_flatpak_command.call_args_list]
+        ref = "org.freedesktop.Platform.VulkanLayer.lsfgvk/aarch64/24.08"
+        self.assertIn(["uninstall", "--user", "--noninteractive", ref], commands)
+        self.assertIn(["install", "--user", "--noninteractive", "--or-update", "flathub", ref], commands)
+
+    def test_extension_for_another_arch_is_not_installed(self):
+        self.service.arch = "aarch64"
+        self.system_branches = {"24.08"}
+
+        self.assertEqual(self.service._installed_extension_branches(), set())
 
     def test_preinstalled_runtime_is_not_owned(self):
         self.system_branches = {"24.08"}

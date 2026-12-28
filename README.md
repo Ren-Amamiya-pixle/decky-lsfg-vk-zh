@@ -1,6 +1,6 @@
 # 小黄鸭2.0
 
-这是 [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk) 的非官方中文发行版，基于作者的 **v0.14.4** 完整包。它不是 MAKO。下载时请选择 Release 中的 `Decky.LSFG-VK-zh-v0.14.4.zip`，不要使用 GitHub 自动生成的“Source code”压缩包。
+这是 [Decky LSFG-VK](https://github.com/xXJSONDeruloXx/decky-lsfg-vk) 的非官方中文发行版，基于作者的 **v0.15.0** 完整包。它不是 MAKO。下载时请选择 Release 中的 `Decky.LSFG-VK-zh-v0.15.0.zip`，不要使用 GitHub 自动生成的“Source code”压缩包。
 
 安装后在 Decky 中打开 **小黄鸭2.0**。请勿与官方版或旧汉化版同时修改游戏配置，因为它们操作的是同一套 LSFG-VK 环境。原作者和许可信息保留于下方。
 
@@ -25,12 +25,12 @@ A Decky plugin that streamlines the installation of **lsfg-vk** ([Lossless Scali
 ## Installation
 
 1. **Download the complete Chinese plugin** from this repository's [releases tab](../../releases)
-   - Download `Decky.LSFG-VK-zh-v0.14.4.zip` to your Steam Deck
+   - Download `Decky.LSFG-VK-zh-v0.15.0.zip` to your Steam Deck
 2. **Install manually through Decky**:
    - In Game Mode, go to the settings cog in the top right of the Decky Loader tab
    - Enable "Developer Mode"
    - Go to "Developer" tab and select "Install Plugin from Zip"
-   - Select the downloaded `Decky.LSFG-VK-zh-v0.14.4.zip` file
+   - Select the downloaded `Decky.LSFG-VK-zh-v0.15.0.zip` file
 
 ## How to Use
 

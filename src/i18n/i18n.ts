@@ -144,6 +144,8 @@ const DISPLAY_TEXT: Record<string, string> = {
   "Could not save workaround state": "无法保存兼容设置",
   "Could not remove workaround state": "无法移除兼容设置",
   "Could not list Flatpak applications": "无法列出 Flatpak 应用",
+  "Could not list user Flatpak remotes": "无法列出当前用户的 Flatpak 软件源",
+  "Could not add the Flathub remote": "无法添加 Flathub 软件源",
   "The target source is unknown; re-discover the game before enabling it": "目标来源未知；请重新扫描游戏后再启用。",
   "Reinstalling...": "正在重新安装…",
   "Reinstall wrapper": "重新安装包装器",
@@ -184,6 +186,7 @@ const replaceDisplayText = (value: string): string => {
     .replace(/^Create individual LSFG-VK profiles for every Flatpak app this plugin can manage\. Apps prepared externally or unavailable will be skipped\.$/, "为本插件可管理的每个 Flatpak 应用创建独立的小黄鸭配置；由外部方式准备或不可用的应用将跳过。")
     .replace(/^Create individual LSFG-VK profiles for every available (.*)\. Unknown-source profiles are excluded\. Flatpak profiles are managed separately in the Flatpak tab\.$/, "为每个可用目标创建独立的小黄鸭配置；来源未知的配置不会包含在内，Flatpak 配置请在 Flatpak 标签页单独管理。")
     .replace(/^Remove all Flatpak profiles\?$/, "移除全部 Flatpak 配置？")
+    .replace(/^(lsfg-vk-[0-9.]+(?:-aarch64)?\.tar\.xz) not found at (.*)$/, (_match, archive: string, path: string) => `未在 ${path} 找到运行文件 ${archive}`)
     .replace(/^Finish LSFG-VK setup$/, "完成小黄鸭设置")
     .replace(/^Switch Lossless Scaling to the lsfg-vk branch$/, "将 Lossless Scaling 切换至 lsfg-vk 分支")
     .replace(/^Open Lossless Scaling in your Steam library\.$/, "在 Steam 库中打开 Lossless Scaling。")

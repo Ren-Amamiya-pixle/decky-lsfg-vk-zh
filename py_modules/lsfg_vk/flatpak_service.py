@@ -11,23 +11,26 @@ from pathlib import Path
 from typing import Dict, Optional, Set
 
 from .base_service import BaseService
+from .installation import host_is_aarch64
 
 
 class FlatpakService(BaseService):
     EXTENSION_ID = "org.freedesktop.Platform.VulkanLayer.lsfgvk"
     FLATHUB_REMOTE = "flathub"
-    SUPPORTED_RUNTIMES = ("24.08", "25.08")
+    FLATHUB_REPO_URL = "https://dl.flathub.org/repo/flathub.flatpakrepo"
+    SUPPORTED_RUNTIMES = ("24.08", "25.08", "26.08")
     DERIVED_RUNTIME_IDS = {"org.gnome.Platform", "org.kde.Platform"}
     RUNTIME_METADATA_SECTION = "Extension org.freedesktop.Platform.GL"
     OWNERSHIP_FILENAME = "flatpak_state.json"
     OWNERSHIP_VERSION = 2
     APP_ID_PATTERN = re.compile(
-        r"^[A-Za-z0-9][A-Za-z0-9-]*(?:\.[A-Za-z0-9][A-Za-z0-9-]*)+$"
+        r"^[A-Za-z0-9_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_][A-Za-z0-9_-]*)+$"
     )
 
     def __init__(self, logger=None):
         super().__init__(logger)
         self.flatpak_command: Optional[str] = None
+        self.arch = "aarch64" if host_is_aarch64() else "x86_64"
         self._verified_branches: Set[str] = set()
         self._lock = threading.RLock()
 
@@ -110,9 +113,8 @@ class FlatpakService(BaseService):
                     return branch
         raise ValueError("Could not determine a supported Freedesktop base runtime from Flatpak metadata")
 
-    @classmethod
-    def _extension_ref(cls, branch: str) -> str:
-        return f"{cls.EXTENSION_ID}/x86_64/{cls._validate_runtime(branch)}"
+    def _extension_ref(self, branch: str) -> str:
+        return f"{self.EXTENSION_ID}/{self.arch}/{self._validate_runtime(branch)}"
 
     def _installed_extension_branches(self, scope: Optional[str] = None) -> Set[str]:
         scopes = ("user", "system") if scope is None else (scope,)
@@ -126,7 +128,7 @@ class FlatpakService(BaseService):
             )
             for line in result.stdout.splitlines():
                 fields = line.split("\t") if "\t" in line else line.split()
-                if len(fields) >= 3 and fields[0] == self.EXTENSION_ID and fields[1] == "x86_64":
+                if len(fields) >= 3 and fields[0] == self.EXTENSION_ID and fields[1] == self.arch:
                     installed.add(fields[2])
         return installed
 
@@ -345,6 +347,22 @@ class FlatpakService(BaseService):
 
     get_flatpak_support_status = get_extension_status
 
+    def _ensure_user_flathub(self) -> None:
+        # Even --if-not-exists can reset the filter on an existing remote.
+        result = self._run_flatpak_command(
+            ["remotes", "--user", "--columns=name"], capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise OSError(result.stderr.strip() or "Could not list user Flatpak remotes")
+        if self.FLATHUB_REMOTE in result.stdout.splitlines():
+            return
+        result = self._run_flatpak_command(
+            ["remote-add", "--user", self.FLATHUB_REMOTE, self.FLATHUB_REPO_URL],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            raise OSError(result.stderr.strip() or "Could not add the Flathub remote")
+
     def install_extension(self, branch: str):
         try:
             branch = self._validate_runtime(branch)
@@ -357,6 +375,7 @@ class FlatpakService(BaseService):
                 system_installed = self._installed_extension_branches("system")
                 if branch in system_installed and branch not in user_installed:
                     return self._extension_result(branch, True, False, "is ready")
+                self._ensure_user_flathub()
                 if branch in user_installed and self._user_extension_origin(branch) != self.FLATHUB_REMOTE:
                     result = self._run_flatpak_command(
                         ["uninstall", "--user", "--noninteractive", self._extension_ref(branch)],
@@ -372,7 +391,7 @@ class FlatpakService(BaseService):
                         "--noninteractive",
                         "--or-update",
                         self.FLATHUB_REMOTE,
-                        f"{self.EXTENSION_ID}//{branch}",
+                        self._extension_ref(branch),
                     ],
                     capture_output=True,
                     text=True,

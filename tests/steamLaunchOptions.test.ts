@@ -55,6 +55,12 @@ test("normalizes blank, malformed, and argument-only launch fields", () => {
   });
 });
 
+test("preserves the command token when a command prefix remains", () => {
+  const options = 'FOO=bar other-launcher %command% --label="x y"';
+  const installed = installWrapperLaunchOption(options, wrapper);
+  assert.equal(removeWrapperLaunchOption(installed.options, wrapper, true), options);
+});
+
 test("preserves assignments quoting suffixes and released wrapper cleanup", () => {
   const options = 'FOO="hello world" VK_INSTANCE_LAYERS="one:two" gamemoderun %command% --flag "two words"';
   assert.equal(
@@ -77,6 +83,7 @@ test("removes only managed assignments and preserves unrelated values", () => {
     ),
     'FOO="keep this" DXVK_CONFIG="dxgi.syncInterval = 0" %command%',
   );
+  assert.equal(cleanupPluginAssignments("DXVK_HDR=1 %command%"), "DXVK_HDR=1 %command%");
   assert.equal(cleanupPluginLaunchOptions(`DXVK_FRAME_RATE=30 ${wrapper} %command%`, wrapper), "%command%");
   assert.equal(
     cleanupPluginAssignments("PROTON_USE_WOW64=1 MANGOHUD=1 MANGOHUD_CONFIG=alpha %command%"),
@@ -215,5 +222,12 @@ test("launch option write failure rolls back the original value", async () => {
     else (globalThis as Record<string, unknown>).window = previousWindow;
     if (previousSteamClient === undefined) delete (globalThis as Record<string, unknown>).SteamClient;
     else (globalThis as Record<string, unknown>).SteamClient = previousSteamClient;
+  }
+});
+
+test("managed setup needs no Steam API and preserves token ownership", async () => {
+  for (const shortcut of [false, true]) {
+    const result = await installWrapperIntegration(42, shortcut, wrapper, true, true);
+    assert.deepEqual(result, { changed: false, snapshot: null, commandTokenAdded: true });
   }
 });

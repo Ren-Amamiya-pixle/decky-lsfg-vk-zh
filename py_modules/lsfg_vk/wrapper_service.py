@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional, Tuple
 
 from .base_service import BaseService
 from .constants import WRAPPER_FILENAME
+from .launchers import launch_options_managed
 
 
 class WrapperService(BaseService):
@@ -28,7 +29,6 @@ class WrapperService(BaseService):
     MANAGED_ENV_KEYS = (
         "ENABLE_GAMESCOPE_WSI",
         "DISABLE_GAMESCOPE_WSI",
-        "DXVK_HDR",
         "DISABLE_LSFGVK",
         "DISABLE_LSFG",
         "DISABLE_VKBASALT",
@@ -150,7 +150,10 @@ class WrapperService(BaseService):
         return shlex.quote(value)
 
     def _state_lines(self, state: Dict[str, Any]) -> list[str]:
-        lines = ["    unset " + " ".join(self.MANAGED_ENV_KEYS)]
+        # Keep Steam's ENABLE_GAMESCOPE_WSI unless this app disables gamescope WSI.
+        managed = [key for key in self.MANAGED_ENV_KEYS
+                   if key != "ENABLE_GAMESCOPE_WSI" or state["disableGamescopeWsi"]]
+        lines = ["    unset " + " ".join(managed)]
         lines.extend([
             '    SteamAppId="$appid"',
             "    export SteamAppId",
@@ -176,16 +179,13 @@ class WrapperService(BaseService):
             ])
         frame_rate = state["dxvkFrameRate"]
         if frame_rate > 0:
+            cap = f"dxvk.maxFrameRate = {frame_rate}"
             lines.extend([
-                '    if [ -n "${DXVK_CONFIG+x}" ]; then',
-                '      if [ -n "${DXVK_CONFIG}" ]; then',
-                f'        DXVK_CONFIG="${{DXVK_CONFIG}}; dxvk.maxFrameRate = {frame_rate}"',
-                "      else",
-                f'        DXVK_CONFIG="dxvk.maxFrameRate = {frame_rate}"',
-                "      fi",
-                "    else",
-                f'      DXVK_CONFIG="dxvk.maxFrameRate = {frame_rate}"',
-                "    fi",
+                '    case "${DXVK_CONFIG-}" in',
+                f'      "{cap}"|*"; {cap}") ;;',
+                f'      "") DXVK_CONFIG="{cap}" ;;',
+                f'      *) DXVK_CONFIG="${{DXVK_CONFIG}}; {cap}" ;;',
+                "    esac",
                 "    export DXVK_CONFIG",
             ])
         return lines
@@ -266,6 +266,7 @@ class WrapperService(BaseService):
             "wrapper_owned": self._wrapper_marker() if document["apps"] else False,
             "command_token_added": entry.get("command_token_added", False) if entry else False,
             "non_steam": entry.get("non_steam", False) if entry else False,
+            "launch_options_managed": launch_options_managed(),
         }
 
     def get(self, appid: str) -> Dict[str, Any]:
@@ -383,6 +384,7 @@ class WrapperService(BaseService):
                     "error": None,
                     "apps": apps,
                     "wrapper_path": self.WRAPPER_TOKEN,
+                    "launch_options_managed": launch_options_managed(),
                 }
         except Exception as error:
             return {
